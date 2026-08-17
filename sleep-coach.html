@@ -1,0 +1,927 @@
+<title>Nightward</title>
+
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <span class="moon" aria-hidden="true"></span>
+      <div>
+        <h1>Nightward</h1>
+        <p class="tag" id="tagline">5 months</p>
+      </div>
+    </div>
+    <button class="ghost" id="themeBtn" type="button" aria-label="Switch theme">Theme</button>
+  </header>
+
+  <main id="main"></main>
+
+  <footer class="foot">
+    <button class="ghost small" id="resetDay" type="button">Reset today</button>
+    <button class="ghost small danger" id="resetAll" type="button">Erase all data</button>
+  </footer>
+</div>
+
+<style>
+:root {
+  --bg:#0E1219; --surface:#171C26; --surface2:#1E2531; --line:#2A3341;
+  --text:#E9EDF5; --muted:#8B95A8; --faint:#5D6779;
+  --awake:#E9A45C; --awake-soft:rgba(233,164,92,.16); --awake-line:rgba(233,164,92,.38);
+  --asleep:#7FA0EC; --asleep-soft:rgba(127,160,236,.16); --asleep-line:rgba(127,160,236,.38);
+  --warn:#E4705E; --warn-soft:rgba(228,112,94,.15);
+  --good:#5CB98C;
+  --track:#232B38;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.24);
+  --r:16px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg:#F4F6FA; --surface:#FFFFFF; --surface2:#EDF0F6; --line:#DCE1EB;
+    --text:#131822; --muted:#5C6675; --faint:#8C96A6;
+    --awake:#B0701C; --awake-soft:rgba(176,112,28,.11); --awake-line:rgba(176,112,28,.32);
+    --asleep:#3A5EC2; --asleep-soft:rgba(58,94,194,.10); --asleep-line:rgba(58,94,194,.30);
+    --warn:#BE412C; --warn-soft:rgba(190,65,44,.10);
+    --good:#2C7A55;
+    --track:#E3E8F0;
+    --shadow:0 1px 2px rgba(19,24,34,.06), 0 8px 22px rgba(19,24,34,.07);
+  }
+}
+:root[data-theme="light"] {
+  --bg:#F4F6FA; --surface:#FFFFFF; --surface2:#EDF0F6; --line:#DCE1EB;
+  --text:#131822; --muted:#5C6675; --faint:#8C96A6;
+  --awake:#B0701C; --awake-soft:rgba(176,112,28,.11); --awake-line:rgba(176,112,28,.32);
+  --asleep:#3A5EC2; --asleep-soft:rgba(58,94,194,.10); --asleep-line:rgba(58,94,194,.30);
+  --warn:#BE412C; --warn-soft:rgba(190,65,44,.10);
+  --good:#2C7A55;
+  --track:#E3E8F0;
+  --shadow:0 1px 2px rgba(19,24,34,.06), 0 8px 22px rgba(19,24,34,.07);
+}
+
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",sans-serif;
+  font-size:15px; line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+#app { max-width:430px; margin:0 auto; padding:14px 16px 32px; display:flex; flex-direction:column; gap:14px; }
+
+.top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.brand { display:flex; align-items:center; gap:11px; }
+.moon {
+  width:26px; height:26px; border-radius:50%; flex:none;
+  background:radial-gradient(circle at 68% 32%, var(--asleep) 0%, var(--asleep) 42%, transparent 43%),
+             linear-gradient(150deg, var(--awake), var(--asleep));
+  box-shadow:0 0 0 1px var(--line);
+}
+h1 { font-size:17px; font-weight:640; margin:0; letter-spacing:-.015em; }
+.tag { margin:0; font-size:11.5px; color:var(--faint); letter-spacing:.055em; text-transform:uppercase; font-weight:560; }
+
+button { font:inherit; color:inherit; cursor:pointer; border:none; background:none; }
+button:focus-visible { outline:2px solid var(--asleep); outline-offset:2px; border-radius:8px; }
+.ghost {
+  border:1px solid var(--line); background:var(--surface); color:var(--muted);
+  border-radius:999px; padding:7px 14px; font-size:12.5px; font-weight:560;
+}
+.ghost:active { background:var(--surface2); }
+.ghost.small { padding:6px 12px; font-size:12px; }
+.ghost.danger { color:var(--warn); border-color:var(--warn-soft); }
+
+.card {
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+  padding:16px; box-shadow:var(--shadow);
+}
+.card h2 {
+  margin:0 0 12px; font-size:11.5px; font-weight:620; letter-spacing:.08em;
+  text-transform:uppercase; color:var(--faint);
+}
+.card h2 .rt { float:right; letter-spacing:0; text-transform:none; font-size:12px; color:var(--muted); font-weight:500; }
+
+/* ---- hero ---- */
+.hero { display:flex; flex-direction:column; align-items:center; gap:14px; padding:22px 16px 18px; }
+.ringwrap { position:relative; width:210px; height:210px; }
+.ringwrap svg { width:100%; height:100%; display:block; transform:rotate(-90deg); }
+.ring-bg { fill:none; stroke:var(--track); stroke-width:11; }
+.ring-fg { fill:none; stroke:var(--accent,var(--awake)); stroke-width:11; stroke-linecap:round; transition:stroke-dashoffset .6s cubic-bezier(.4,0,.2,1), stroke .4s; }
+.ringtext {
+  position:absolute; inset:0; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:3px; text-align:center; padding:0 14px;
+}
+.eyebrow {
+  font-size:11px; font-weight:620; letter-spacing:.09em; text-transform:uppercase;
+  color:var(--accent,var(--awake));
+}
+.cd {
+  font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
+  font-size:clamp(30px,9.5vw,42px); font-weight:640; letter-spacing:-.025em; line-height:1.03;
+  font-variant-numeric:tabular-nums; font-feature-settings:"tnum";
+}
+.cd.over { color:var(--warn); }
+.cdsub { font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.elapsed { font-size:11.5px; color:var(--faint); font-variant-numeric:tabular-nums; }
+
+.actions { display:flex; gap:9px; width:100%; }
+.act {
+  flex:1; border-radius:13px; padding:15px 10px; font-size:15px; font-weight:600;
+  letter-spacing:-.01em; border:1px solid transparent; min-height:52px;
+}
+.act.primary { background:var(--asleep); color:var(--bg); }
+.act.wake { background:var(--awake); color:var(--bg); }
+.act.sec { background:var(--surface2); color:var(--text); border-color:var(--line); }
+.act:active { transform:scale(.985); }
+:root[data-theme="light"] .act.primary, :root[data-theme="light"] .act.wake { color:#fff; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .act.primary,
+  :root:not([data-theme="dark"]) .act.wake { color:#fff; }
+}
+
+/* ---- day bar ---- */
+.bar { position:relative; height:34px; background:var(--surface2); border-radius:9px; overflow:hidden; border:1px solid var(--line); }
+.blk { position:absolute; top:0; bottom:0; border-radius:5px; }
+.blk.actual { background:var(--asleep); }
+.blk.proj { background:var(--asleep-soft); border:1px dashed var(--asleep-line); }
+.blk.night { background:linear-gradient(90deg, var(--asleep), var(--asleep-soft)); }
+.nowline { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--warn); border-radius:2px; }
+.nowline::after { content:""; position:absolute; top:-2px; left:-2px; width:6px; height:6px; border-radius:50%; background:var(--warn); }
+.barlabels { display:flex; justify-content:space-between; margin-top:6px; font-size:10.5px; color:var(--faint); font-variant-numeric:tabular-nums; }
+
+/* ---- timeline ---- */
+.tl { display:flex; flex-direction:column; }
+.row { display:grid; grid-template-columns:20px 1fr auto; gap:11px; align-items:start; padding:9px 0; position:relative; }
+.row + .row { border-top:1px solid var(--line); }
+.dot { width:11px; height:11px; border-radius:50%; margin:5px 0 0 4px; flex:none; }
+.dot.done { background:var(--asleep); }
+.dot.now { background:var(--awake); box-shadow:0 0 0 4px var(--awake-soft); }
+.dot.plan { background:transparent; border:1.5px dashed var(--asleep-line); }
+.dot.bed { background:var(--asleep); box-shadow:0 0 0 4px var(--asleep-soft); }
+.rlabel { font-size:14px; font-weight:560; letter-spacing:-.01em; }
+.rmeta { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; margin-top:1px; }
+.rright { text-align:right; font-size:12.5px; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.chip {
+  display:inline-block; font-size:10px; font-weight:620; letter-spacing:.05em; text-transform:uppercase;
+  padding:2px 7px; border-radius:999px; margin-left:7px; vertical-align:1px;
+}
+.chip.now { background:var(--awake-soft); color:var(--awake); }
+.chip.plan { background:var(--surface2); color:var(--faint); }
+.chip.cap { background:var(--warn-soft); color:var(--warn); }
+
+input[type=time] {
+  font:inherit; font-size:12.5px; font-variant-numeric:tabular-nums;
+  background:var(--surface2); color:var(--text); border:1px solid var(--line);
+  border-radius:7px; padding:3px 6px; min-width:88px;
+}
+input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset:1px; }
+.edits { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:7px; }
+.edits span { font-size:11px; color:var(--faint); }
+
+/* ---- taper ---- */
+.ladder { display:flex; gap:5px; margin:2px 0 13px; }
+.step { flex:1; text-align:center; }
+.step .bararc { height:5px; border-radius:3px; background:var(--track); margin-bottom:6px; }
+.step.past .bararc { background:var(--asleep-line); }
+.step.cur .bararc { background:var(--asleep); }
+.step .lbl { font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums; }
+.step.cur .lbl { color:var(--text); font-weight:640; }
+.taperfoot { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.taperfoot .info { font-size:12.5px; color:var(--muted); }
+.taperfoot .btns { display:flex; gap:6px; }
+.ghost.on { background:var(--asleep-soft); color:var(--asleep); border-color:var(--asleep-line); }
+
+/* ---- stats ---- */
+.stats { display:grid; grid-template-columns:1fr 1fr; gap:11px; }
+.stat { background:var(--surface2); border-radius:11px; padding:11px 12px; }
+.stat .k { font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); font-weight:600; }
+.stat .v {
+  font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
+  font-size:22px; font-weight:620; letter-spacing:-.02em; margin-top:2px;
+  font-variant-numeric:tabular-nums;
+}
+.stat .s { font-size:11.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.stat .v.warn { color:var(--warn); }
+.stat .v.good { color:var(--good); }
+
+/* ---- notes ---- */
+.note { display:flex; gap:10px; padding:11px 0; font-size:13.5px; line-height:1.45; }
+.note + .note { border-top:1px solid var(--line); }
+.note .mk { width:3px; border-radius:2px; flex:none; background:var(--asleep); }
+.note.warn .mk { background:var(--warn); }
+.note.good .mk { background:var(--good); }
+.note b { font-weight:620; }
+
+/* ---- start screen ---- */
+.start { display:flex; flex-direction:column; gap:14px; align-items:center; text-align:center; padding:28px 18px; }
+.start p { margin:0; color:var(--muted); font-size:14px; max-width:30ch; }
+.start .big {
+  font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
+  font-size:20px; font-weight:620; letter-spacing:-.02em; color:var(--text);
+}
+
+.foot { display:flex; justify-content:center; gap:9px; padding-top:4px; }
+.banner {
+  background:var(--warn-soft); border:1px solid var(--warn); color:var(--warn);
+  border-radius:11px; padding:10px 12px; font-size:12.5px;
+}
+@media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
+</style>
+
+<script>
+(function () {
+  "use strict";
+
+  var MIN = 60000, HOUR = 3600000;
+
+  /* ---------------- age profile: 5 months ---------------- */
+  var CFG = {
+    napDur:      [90, 75, 45, 30, 25],   // target minutes, by nap index
+    minWW:       100,                    // shortest acceptable wake window (min)
+    maxWW:       168,                    // longest acceptable wake window
+    maxLastWW:   155,                    // ceiling on the final window before bed
+    idealWW:     128,
+    dayMax:      240,                    // ceiling on total day sleep (min)
+    dayMin:      165,
+    anchorWake:  "07:00",
+    taper:       ["21:00", "20:30", "20:00", "19:30", "19:00"],
+    stepDays:    3,
+    barFrom:     6,                      // day bar spans 6:00 -> 22:30
+    barTo:       22.5
+  };
+
+  /* ---------------- storage ---------------- */
+  var KEY = "nightward.v1", memOnly = false, mem = null;
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { memOnly = true; }
+    return null;
+  }
+  function save() {
+    mem = state;
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) { memOnly = true; }
+  }
+
+  function freshState() {
+    return {
+      v: 1,
+      today: null,                 // {wake, naps:[{start,end}], bed}
+      history: [],
+      taper: { step: 0, stepStart: dateKey(Date.now()), hold: false },
+      theme: null
+    };
+  }
+
+  var state = load() || mem || freshState();
+
+  /* ---------------- time helpers ---------------- */
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function dateKey(ms) { var d = new Date(ms); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function keyToDate(k) { var p = k.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); }
+  function daysBetween(k1, k2) { return Math.round((keyToDate(k2) - keyToDate(k1)) / 86400000); }
+  function addDays(k, n) { var d = new Date(keyToDate(k)); d.setDate(d.getDate() + n); return dateKey(d.getTime()); }
+
+  function hm(ms) {
+    var d = new Date(ms), h = d.getHours(), m = d.getMinutes();
+    var ap = h < 12 ? "am" : "pm";
+    h = h % 12 || 12;
+    return h + ":" + pad(m) + ap;
+  }
+  function dur(mins) {
+    mins = Math.round(mins);
+    if (mins < 60) return mins + "m";
+    var h = Math.floor(mins / 60), m = mins % 60;
+    return m ? h + "h " + m + "m" : h + "h";
+  }
+  function clock(ms) {
+    var neg = ms < 0; ms = Math.abs(ms);
+    var t = Math.floor(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+    var out = h > 0 ? h + ":" + pad(m) + ":" + pad(s) : m + ":" + pad(s);
+    return (neg ? "+" : "") + out;
+  }
+  function timeVal(ms) { var d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function atTime(refMs, hhmm) {
+    var p = hhmm.split(":"), d = new Date(refMs);
+    d.setHours(+p[0], +p[1], 0, 0);
+    return d.getTime();
+  }
+
+  /* ---------------- taper ---------------- */
+  function advanceTaper() {
+    var t = state.taper;
+    if (t.hold || t.step >= CFG.taper.length - 1) return;
+    var elapsed = daysBetween(t.stepStart, dateKey(Date.now()));
+    var adv = Math.floor(elapsed / CFG.stepDays);
+    if (adv > 0) {
+      var next = Math.min(CFG.taper.length - 1, t.step + adv);
+      t.stepStart = addDays(t.stepStart, (next - t.step) * CFG.stepDays);
+      t.step = next;
+      save();
+    }
+  }
+  function targetBedtime(refMs) { return atTime(refMs, CFG.taper[state.taper.step]); }
+
+  /* ---------------- the planner ----------------
+     Wake windows are the unit, not clock times. Given the time the baby
+     actually last woke and today's target bedtime, choose how many naps
+     fit so that the average wake window lands in the healthy band, then
+     chain them forward. Every logged tap re-runs this from the new anchor. */
+
+  function napDursFor(startIdx, n, doneMin) {
+    var out = [], total = doneMin;
+    for (var i = 0; i < n; i++) {
+      var d = CFG.napDur[Math.min(startIdx + i, CFG.napDur.length - 1)];
+      if (total + d > CFG.dayMax) d = Math.max(20, CFG.dayMax - total);
+      out.push(d);
+      total += d;
+    }
+    return out;
+  }
+
+  function chooseCount(spanMin, startIdx, doneMin, startsAsleep) {
+    var best = null;
+    var lo = startsAsleep ? 1 : 0;
+    var hi = Math.max(lo, CFG.napDur.length - startIdx);
+    for (var n = lo; n <= hi; n++) {
+      var durs = napDursFor(startIdx, n, doneMin);
+      var napTotal = durs.reduce(function (a, b) { return a + b; }, 0);
+      var awake = spanMin - napTotal;
+      var k = startsAsleep ? n : n + 1;
+      if (k <= 0 || awake < 0) continue;
+      var avg = awake / k;
+      // The window that actually decides bedtime settling is the last one.
+      // Reject counts that only "work" by parking the baby awake for hours
+      // before bed — that is the 4-nap day masquerading as a 3-nap day.
+      var lastW = lastWindow(awake, k);
+      var ok = avg >= CFG.minWW && avg <= CFG.maxWW && lastW <= CFG.maxLastWW;
+      var score = Math.abs(avg - CFG.idealWW);
+      var cand = { n: n, durs: durs, awake: awake, k: k, avg: avg, ok: ok, score: score };
+      if (!best || (ok && !best.ok) || (ok === best.ok && score < best.score)) best = cand;
+    }
+    if (!best) {
+      var d0 = napDursFor(startIdx, lo, doneMin);
+      var nt = d0.reduce(function (a, b) { return a + b; }, 0);
+      var k0 = startsAsleep ? Math.max(1, lo) : lo + 1;
+      best = { n: lo, durs: d0, awake: Math.max(0, spanMin - nt), k: k0, avg: 0, ok: false, score: 999 };
+    }
+    return best;
+  }
+
+  function lastWindow(awakeMin, k) {
+    if (k <= 1) return awakeMin;
+    var base = awakeMin / k;
+    return base + Math.min(20, base * 0.18);
+  }
+
+  // Split the awake time into k windows: the last one runs longest (the
+  // single most reliable lever on bedtime settling), earlier ones ramp up.
+  function windows(awakeMin, k) {
+    if (k <= 0) return [];
+    if (k === 1) return [awakeMin];
+    var base = awakeMin / k;
+    var bonus = Math.min(20, base * 0.18);
+    var others = k - 1, off = bonus / others, w = [];
+    for (var i = 0; i < others; i++) {
+      var ramp = (i - (others - 1) / 2) * 4;
+      w.push(base - off + ramp);
+    }
+    w.push(base + bonus);
+    return w;
+  }
+
+  function computePlan() {
+    var t = state.today;
+    if (!t || !t.wake) return null;
+    if (t.bed) return { night: true, bedTarget: targetBedtime(t.wake) };
+
+    var bedTarget = targetBedtime(t.wake);
+    var naps = t.naps || [];
+    var last = naps.length ? naps[naps.length - 1] : null;
+    var inNap = last && last.end == null ? last : null;
+    var done = naps.filter(function (n) { return n.end != null; });
+    var doneMin = done.reduce(function (a, n) { return a + (n.end - n.start) / MIN; }, 0);
+
+    var cursor, startIdx, startsAsleep;
+    if (inNap) { cursor = inNap.start; startIdx = naps.length - 1; startsAsleep = true; }
+    else {
+      cursor = done.length ? done[done.length - 1].end : t.wake;
+      startIdx = naps.length; startsAsleep = false;
+    }
+
+    var pick = chooseCount((bedTarget - cursor) / MIN, startIdx, doneMin, startsAsleep);
+    var ws = windows(pick.awake, pick.k);
+
+    var items = [], c = cursor, wi = 0;
+    for (var i = 0; i < pick.n; i++) {
+      if (!startsAsleep) c += ws[wi++] * MIN;
+      var s = (startsAsleep && i === 0) ? inNap.start : c;
+      var e = s + pick.durs[i] * MIN;
+      items.push({ idx: startIdx + i, start: s, end: e, dur: pick.durs[i], current: startsAsleep && i === 0 });
+      c = e;
+      if (startsAsleep) c += ws[wi++] * MIN;
+    }
+    if (!startsAsleep) c += ws[wi++] * MIN;
+
+    var projDay = doneMin + pick.durs.reduce(function (a, b) { return a + b; }, 0);
+    return {
+      night: false, items: items, bedProj: c, bedTarget: bedTarget,
+      doneMin: doneMin, projDay: projDay, inNap: inNap,
+      lastWake: cursor, avgWW: pick.avg, napsLeft: pick.n, windows: ws, startsAsleep: startsAsleep
+    };
+  }
+
+  /* what the ring is counting down to */
+  function nextEvent(plan, now) {
+    var t = state.today;
+    if (!plan) return null;
+    if (plan.night) {
+      var wakeAt = atTime(t.bed + 12 * HOUR, CFG.anchorWake);
+      if (wakeAt < t.bed) wakeAt += 86400000;
+      return { kind: "night", at: wakeAt, from: t.bed, label: "Asleep for the night", sub: "Target wake " + hm(wakeAt) };
+    }
+    if (plan.inNap) {
+      var it = plan.items[0];
+      return { kind: "wake", at: it.end, from: it.start, label: "Nap " + (it.idx + 1), sub: "Wake by " + hm(it.end) };
+    }
+    if (plan.items.length) {
+      var n0 = plan.items[0];
+      return { kind: "nap", at: n0.start, from: plan.lastWake, label: "Nap " + (n0.idx + 1) + " at " + hm(n0.start), sub: "Wake window" };
+    }
+    return { kind: "bed", at: plan.bedProj, from: plan.lastWake, label: "Bedtime at " + hm(plan.bedProj), sub: "Last wake window" };
+  }
+
+  /* ---------------- coach notes ---------------- */
+  function notes(plan, now) {
+    var out = [], t = state.today;
+    if (!plan || plan.night) return out;
+
+    var anchor = atTime(t.wake, CFG.anchorWake);
+    if (t.wake > anchor + 30 * MIN) {
+      out.push({ tone: "warn", html: "<b>Morning wake was " + hm(t.wake) + ".</b> Wake by " + hm(anchor + 15 * MIN) + " tomorrow — the morning anchor is what holds the rest of the day in place." });
+    }
+
+    var drift = (plan.bedProj - plan.bedTarget) / MIN;
+    if (drift > 20) {
+      out.push({ tone: "warn", html: "<b>Running " + dur(drift) + " late.</b> On this chain bedtime lands at " + hm(plan.bedProj) + " instead of " + hm(plan.bedTarget) + ". Trim the next nap or shorten a window." });
+    } else if (drift < -25) {
+      out.push({ tone: "", html: "<b>" + dur(-drift) + " of slack.</b> Bedtime would land at " + hm(plan.bedProj) + ". Stretch the last wake window rather than adding sleep." });
+    }
+
+    if (plan.doneMin >= CFG.dayMax) {
+      out.push({ tone: "warn", html: "<b>Day sleep is over budget</b> at " + dur(plan.doneMin) + ". Past about " + dur(CFG.dayMax) + " the night starts paying for it — cap the next nap." });
+    } else if (plan.napsLeft === 0 && plan.projDay < CFG.dayMin) {
+      out.push({ tone: "warn", html: "<b>Light day at " + dur(plan.projDay) + ".</b> Expect an overtired evening — move bedtime up 20–30 minutes tonight." });
+    }
+
+    var lastNap = plan.items.length ? plan.items[plan.items.length - 1] : null;
+    if (lastNap && state.taper.step >= 3 && lastNap.end > atTime(t.wake, "16:45")) {
+      out.push({ tone: "", html: "<b>Last nap ends " + hm(lastNap.end) + ".</b> Once bedtime is at 7:30 or earlier, keep that nap finishing by 4:30pm." });
+    }
+
+    if (plan.avgWW && plan.avgWW > CFG.maxWW) {
+      out.push({ tone: "warn", html: "<b>Windows are stretching to " + dur(plan.avgWW) + ".</b> That's past what 5 months holds comfortably — this is the overtired path to a 5am waking." });
+    }
+
+    if (!out.length) {
+      out.push({ tone: "good", html: "<b>On chain.</b> Windows are averaging " + dur(plan.avgWW) + " and bedtime projects to " + hm(plan.bedProj) + "." });
+    }
+    return out;
+  }
+
+  /* ---------------- actions ---------------- */
+  function startDay(ms) {
+    if (state.today && state.today.bed) {
+      state.history.unshift({
+        date: dateKey(state.today.wake), wake: state.today.wake,
+        naps: state.today.naps, bed: state.today.bed, morning: ms
+      });
+      state.history = state.history.slice(0, 14);
+    }
+    state.today = { wake: ms, naps: [], bed: null };
+    save(); render();
+  }
+  function startNap() { state.today.naps.push({ start: Date.now(), end: null }); save(); render(); }
+  function endNap() {
+    var n = state.today.naps[state.today.naps.length - 1];
+    if (n && n.end == null) n.end = Date.now();
+    save(); render();
+  }
+  function goBed() { state.today.bed = Date.now(); save(); render(); }
+  function dropLastNap() { state.today.naps.pop(); save(); render(); }
+
+  /* ---------------- rendering ---------------- */
+  var live = {};
+
+  function el(tag, cls, html) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+
+  function render() {
+    advanceTaper();
+    var main = document.getElementById("main");
+    main.innerHTML = "";
+    live = {};
+
+    document.getElementById("tagline").textContent =
+      "5 months · bedtime " + hm(atTime(Date.now(), CFG.taper[state.taper.step]));
+
+    if (memOnly) {
+      main.appendChild(el("div", "banner",
+        "This browser is blocking local storage, so logs will disappear when the page reloads. Open the artifact link directly in Safari rather than in a preview pane."));
+    }
+
+    var t = state.today;
+    if (!t || !t.wake) { main.appendChild(startCard()); main.appendChild(taperCard()); return; }
+
+    var plan = computePlan();
+    main.appendChild(heroCard(plan));
+    if (!plan.night) {
+      main.appendChild(dayCard(plan));
+      main.appendChild(timelineCard(plan));
+    }
+    main.appendChild(statsCard(plan));
+    main.appendChild(taperCard());
+    var ns = notes(plan, Date.now());
+    if (ns.length) main.appendChild(notesCard(ns));
+    main.appendChild(logCard(plan));
+
+    tick();
+  }
+
+  function startCard() {
+    var c = el("section", "card start");
+    c.appendChild(el("div", "big", state.history.length ? "New day" : "Let's start"));
+    c.appendChild(el("p", null, "Log the morning wake-up. Everything else chains forward from it."));
+    var input = el("input");
+    input.type = "time";
+    input.value = CFG.anchorWake;
+    input.style.fontSize = "16px";
+    input.style.padding = "8px 10px";
+    c.appendChild(input);
+    var row = el("div", "actions");
+    var now = el("button", "act wake", "Woke just now");
+    now.type = "button";
+    now.onclick = function () { startDay(Date.now()); };
+    var at = el("button", "act sec", "Woke at set time");
+    at.type = "button";
+    at.onclick = function () { startDay(atTime(Date.now(), input.value || CFG.anchorWake)); };
+    row.appendChild(now); row.appendChild(at);
+    c.appendChild(row);
+    return c;
+  }
+
+  function heroCard(plan) {
+    var c = el("section", "card hero");
+    var asleep = plan.night || !!plan.inNap;
+    c.style.setProperty("--accent", asleep ? "var(--asleep)" : "var(--awake)");
+
+    var wrap = el("div", "ringwrap");
+    wrap.innerHTML =
+      '<svg viewBox="0 0 210 210" aria-hidden="true">' +
+      '<circle class="ring-bg" cx="105" cy="105" r="88"></circle>' +
+      '<circle class="ring-fg" cx="105" cy="105" r="88" stroke-dasharray="552.9" stroke-dashoffset="552.9"></circle>' +
+      "</svg>" +
+      '<div class="ringtext">' +
+      '<div class="eyebrow" id="lvEye">—</div>' +
+      '<div class="cd" id="lvCd">—</div>' +
+      '<div class="cdsub" id="lvSub">—</div>' +
+      '<div class="elapsed" id="lvEl"></div>' +
+      "</div>";
+    c.appendChild(wrap);
+
+    var acts = el("div", "actions");
+    if (plan.night) {
+      acts.appendChild(btn("act wake", "Woke for the day", function () { startDay(Date.now()); }));
+    } else if (plan.inNap) {
+      acts.appendChild(btn("act wake", "Nap ended", endNap));
+    } else {
+      acts.appendChild(btn("act primary", "Start nap", startNap));
+      acts.appendChild(btn("act sec", "Down for the night", goBed));
+    }
+    c.appendChild(acts);
+    return c;
+  }
+
+  function btn(cls, label, fn) {
+    var b = el("button", cls, label);
+    b.type = "button";
+    b.onclick = fn;
+    return b;
+  }
+
+  function dayCard(plan) {
+    var c = el("section", "card");
+    c.appendChild(el("h2", null, "The day" +
+      '<span class="rt">' + hm(state.today.wake) + " → " + hm(plan.bedProj) + "</span>"));
+
+    var span = (CFG.barTo - CFG.barFrom) * HOUR;
+    var origin = atTime(state.today.wake, pad(CFG.barFrom) + ":00");
+    var bar = el("div", "bar");
+
+    function place(a, b, cls) {
+      var x0 = Math.max(0, (a - origin) / span), x1 = Math.min(1, (b - origin) / span);
+      if (x1 <= x0) return;
+      var d = el("div", "blk " + cls);
+      d.style.left = (x0 * 100) + "%";
+      d.style.width = ((x1 - x0) * 100) + "%";
+      bar.appendChild(d);
+    }
+
+    state.today.naps.forEach(function (n) { place(n.start, n.end || Date.now(), "actual"); });
+    plan.items.forEach(function (it) { if (!it.current) place(it.start, it.end, "proj"); });
+    place(plan.bedProj, origin + span, "night");
+
+    var nl = el("div", "nowline");
+    nl.id = "lvNow";
+    bar.appendChild(nl);
+    c.appendChild(bar);
+
+    var labs = el("div", "barlabels");
+    ["6am", "10am", "2pm", "6pm", "10pm"].forEach(function (s) { labs.appendChild(el("span", null, s)); });
+    c.appendChild(labs);
+    return c;
+  }
+
+  function timelineCard(plan) {
+    var c = el("section", "card");
+    c.appendChild(el("h2", null, "Chain" +
+      '<span class="rt">' + plan.napsLeft + " nap" + (plan.napsLeft === 1 ? "" : "s") + " left</span>"));
+    var tl = el("div", "tl");
+
+    tl.appendChild(row("done", "Morning wake", hm(state.today.wake), "", editRow([
+      { label: "", get: function () { return state.today.wake; }, set: function (v) { state.today.wake = v; } }
+    ])));
+
+    state.today.naps.forEach(function (n, i) {
+      if (n.end == null) return;
+      var mins = (n.end - n.start) / MIN;
+      var over = mins > CFG.napDur[Math.min(i, CFG.napDur.length - 1)] + 20;
+      tl.appendChild(row("done",
+        "Nap " + (i + 1) + (over ? '<span class="chip cap">long</span>' : ""),
+        hm(n.start) + " – " + hm(n.end), dur(mins),
+        editRow([
+          { label: "start", get: function () { return n.start; }, set: function (v) { n.start = v; } },
+          { label: "end", get: function () { return n.end; }, set: function (v) { n.end = v; } }
+        ])));
+    });
+
+    plan.items.forEach(function (it) {
+      if (it.current) {
+        tl.appendChild(row("now",
+          "Nap " + (it.idx + 1) + '<span class="chip now">now</span>',
+          "from " + hm(it.start) + " · wake by " + hm(it.end), dur(it.dur),
+          editRow([{ label: "start", get: function () { return it.start; }, set: function (v) { state.today.naps[state.today.naps.length - 1].start = v; } }])));
+      } else {
+        tl.appendChild(row("plan",
+          "Nap " + (it.idx + 1) + '<span class="chip plan">planned</span>',
+          hm(it.start) + " – " + hm(it.end), dur(it.dur)));
+      }
+    });
+
+    var lateBy = (plan.bedProj - plan.bedTarget) / MIN;
+    tl.appendChild(row("bed", "Bedtime",
+      hm(plan.bedProj) + (Math.abs(lateBy) > 10 ? " · target " + hm(plan.bedTarget) : ""),
+      (lateBy > 10 ? "+" + dur(lateBy) : lateBy < -10 ? "−" + dur(-lateBy) : "on target")));
+
+    c.appendChild(tl);
+
+    if (state.today.naps.length) {
+      var undo = el("div", "edits");
+      undo.appendChild(btn("ghost small", "Delete last nap", dropLastNap));
+      c.appendChild(undo);
+    }
+    return c;
+  }
+
+  function row(kind, label, meta, right, extra) {
+    var r = el("div", "row");
+    r.appendChild(el("div", "dot " + kind));
+    var mid = el("div");
+    mid.appendChild(el("div", "rlabel", label));
+    if (meta) mid.appendChild(el("div", "rmeta", meta));
+    if (extra) mid.appendChild(extra);
+    r.appendChild(mid);
+    r.appendChild(el("div", "rright", right || ""));
+    return r;
+  }
+
+  function editRow(fields) {
+    var wrap = el("div", "edits");
+    fields.forEach(function (f) {
+      if (f.label) wrap.appendChild(el("span", null, f.label));
+      var inp = el("input");
+      inp.type = "time";
+      inp.value = timeVal(f.get());
+      inp.onchange = function () {
+        if (!inp.value) return;
+        f.set(atTime(f.get(), inp.value));
+        save(); render();
+      };
+      wrap.appendChild(inp);
+    });
+    return wrap;
+  }
+
+  function statsCard(plan) {
+    var c = el("section", "card");
+    c.appendChild(el("h2", null, "Totals"));
+    var g = el("div", "stats");
+
+    var doneMin = plan.night
+      ? (state.today.naps || []).reduce(function (a, n) { return a + (n.end ? (n.end - n.start) / MIN : 0); }, 0)
+      : plan.doneMin;
+    var cls = doneMin > CFG.dayMax ? "warn" : doneMin >= CFG.dayMin ? "good" : "";
+    g.appendChild(stat("Day sleep", dur(doneMin), cls,
+      plan.night ? "target " + dur(CFG.dayMin) + "–" + dur(CFG.dayMax)
+                 : "projected " + dur(plan.projDay) + " of " + dur(CFG.dayMax)));
+
+    var h = state.history[0];
+    if (state.today.bed) {
+      g.appendChild(stat("Asleep since", hm(state.today.bed), "", "night in progress"));
+    } else if (h && h.bed && h.morning) {
+      var nightMin = (h.morning - h.bed) / MIN;
+      g.appendChild(stat("Last night", dur(nightMin), nightMin >= 630 ? "good" : "warn",
+        hm(h.bed) + " → " + hm(h.morning)));
+    } else {
+      g.appendChild(stat("Last night", "—", "", "logs after your first full night"));
+    }
+    c.appendChild(g);
+    return c;
+  }
+
+  function stat(k, v, cls, s) {
+    var d = el("div", "stat");
+    d.appendChild(el("div", "k", k));
+    d.appendChild(el("div", "v " + (cls || ""), v));
+    d.appendChild(el("div", "s", s || ""));
+    return d;
+  }
+
+  function taperCard() {
+    var c = el("section", "card");
+    var tp = state.taper, stepsLeft = CFG.taper.length - 1 - tp.step;
+    c.appendChild(el("h2", null, "Bedtime shift" +
+      '<span class="rt">' + (stepsLeft ? stepsLeft + " step" + (stepsLeft === 1 ? "" : "s") + " to go" : "at target") + "</span>"));
+
+    var lad = el("div", "ladder");
+    CFG.taper.forEach(function (s, i) {
+      var d = el("div", "step " + (i < tp.step ? "past" : i === tp.step ? "cur" : ""));
+      d.appendChild(el("div", "bararc"));
+      d.appendChild(el("div", "lbl", hm(atTime(Date.now(), s))));
+      lad.appendChild(d);
+    });
+    c.appendChild(lad);
+
+    var dayIn = daysBetween(tp.stepStart, dateKey(Date.now())) + 1;
+    var info;
+    if (stepsLeft === 0) info = "Holding at " + hm(atTime(Date.now(), CFG.taper[tp.step])) + " — the target.";
+    else if (tp.hold) info = "Held on day " + dayIn + " at " + hm(atTime(Date.now(), CFG.taper[tp.step])) + ".";
+    else info = "Day " + Math.min(dayIn, CFG.stepDays) + " of " + CFG.stepDays + " · next step " +
+      hm(atTime(Date.now(), CFG.taper[tp.step + 1])) + " on " + prettyDate(addDays(tp.stepStart, CFG.stepDays));
+
+    var foot = el("div", "taperfoot");
+    foot.appendChild(el("div", "info", info));
+    var btns = el("div", "btns");
+    btns.appendChild(btn("ghost small", "−30m", function () {
+      if (tp.step > 0) { tp.step--; tp.stepStart = dateKey(Date.now()); save(); render(); }
+    }));
+    btns.appendChild(btn("ghost small" + (tp.hold ? " on" : ""), tp.hold ? "Held" : "Hold", function () {
+      tp.hold = !tp.hold;
+      if (!tp.hold) tp.stepStart = dateKey(Date.now());
+      save(); render();
+    }));
+    btns.appendChild(btn("ghost small", "+30m", function () {
+      if (tp.step < CFG.taper.length - 1) { tp.step++; tp.stepStart = dateKey(Date.now()); save(); render(); }
+    }));
+    foot.appendChild(btns);
+    c.appendChild(foot);
+    return c;
+  }
+
+  function prettyDate(k) {
+    var d = new Date(keyToDate(k));
+    return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  }
+
+  function notesCard(ns) {
+    var c = el("section", "card");
+    c.appendChild(el("h2", null, "What to do"));
+    ns.forEach(function (n) {
+      var d = el("div", "note " + n.tone);
+      d.appendChild(el("div", "mk"));
+      d.appendChild(el("div", null, n.html));
+      c.appendChild(d);
+    });
+    return c;
+  }
+
+  function logCard(plan) {
+    if (!state.history.length) return el("div");
+    var c = el("section", "card");
+    c.appendChild(el("h2", null, "Recent nights"));
+    var tl = el("div", "tl");
+    state.history.slice(0, 7).forEach(function (h) {
+      if (!h.bed || !h.morning) return;
+      var mins = (h.morning - h.bed) / MIN;
+      var day = (h.naps || []).reduce(function (a, n) { return a + (n.end ? (n.end - n.start) / MIN : 0); }, 0);
+      tl.appendChild(row(mins >= 630 ? "done" : "plan",
+        prettyDate(h.date),
+        hm(h.bed) + " → " + hm(h.morning) + " · day sleep " + dur(day),
+        dur(mins)));
+    });
+    c.appendChild(tl);
+    return c;
+  }
+
+  /* ---------------- per-second updates ---------------- */
+  function tick() {
+    var t = state.today;
+    if (!t || !t.wake) return;
+    var plan = computePlan();
+    var ev = nextEvent(plan, Date.now());
+    if (!ev) return;
+
+    var eye = document.getElementById("lvEye");
+    var cd = document.getElementById("lvCd");
+    var sub = document.getElementById("lvSub");
+    var elp = document.getElementById("lvEl");
+    var ring = document.querySelector(".ring-fg");
+    if (!eye || !cd) return;
+
+    var now = Date.now();
+    var left = ev.at - now, total = ev.at - ev.from, elapsed = now - ev.from;
+    var frac = total > 0 ? Math.max(0, Math.min(1, elapsed / total)) : 0;
+    var over = left < 0;
+
+    var eyebrow = ev.kind === "wake" ? "Asleep" : ev.kind === "night" ? "Night" :
+                  ev.kind === "bed" ? "Last window" : "Awake";
+    eye.textContent = over
+      ? (ev.kind === "wake" ? "Over cap" : ev.kind === "night" ? "Night" : "Overdue")
+      : eyebrow;
+
+    cd.textContent = clock(left);
+    cd.className = "cd" + (over ? " over" : "");
+    sub.textContent = over
+      ? (ev.kind === "wake" ? "Past " + hm(ev.at) + " — wake now" : ev.label)
+      : ev.label;
+    elp.textContent = (ev.kind === "wake" || ev.kind === "night" ? "asleep " : "awake ") +
+      dur(elapsed / MIN) + " of " + dur(total / MIN);
+
+    if (ring) {
+      var C = 2 * Math.PI * 88;
+      ring.setAttribute("stroke-dasharray", C.toFixed(1));
+      ring.setAttribute("stroke-dashoffset", (C * (1 - frac)).toFixed(1));
+      ring.style.stroke = over ? "var(--warn)" : "";
+    }
+
+    var nl = document.getElementById("lvNow");
+    if (nl) {
+      var span = (CFG.barTo - CFG.barFrom) * HOUR;
+      var origin = atTime(t.wake, pad(CFG.barFrom) + ":00");
+      var x = Math.max(0, Math.min(1, (now - origin) / span));
+      nl.style.left = "calc(" + (x * 100) + "% - 1px)";
+    }
+  }
+
+  /* ---------------- theme + chrome ---------------- */
+  function applyTheme() {
+    if (state.theme) document.documentElement.setAttribute("data-theme", state.theme);
+    else document.documentElement.removeAttribute("data-theme");
+  }
+  document.getElementById("themeBtn").onclick = function () {
+    state.theme = state.theme === "dark" ? "light" : state.theme === "light" ? null : "dark";
+    applyTheme(); save();
+    this.textContent = state.theme ? (state.theme === "dark" ? "Dark" : "Light") : "Auto";
+  };
+  // Two-tap confirm: window.confirm() is blocked in sandboxed frames.
+  function armed(id, label, confirmLabel, fn) {
+    var b = document.getElementById(id), timer = null;
+    b.onclick = function () {
+      if (timer) {
+        clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove("on");
+        fn();
+        return;
+      }
+      b.textContent = confirmLabel;
+      b.classList.add("on");
+      timer = setTimeout(function () {
+        timer = null; b.textContent = label; b.classList.remove("on");
+      }, 4000);
+    };
+  }
+  armed("resetDay", "Reset today", "Tap again to clear", function () {
+    state.today = null; save(); render();
+  });
+  armed("resetAll", "Erase all data", "Tap again to erase", function () {
+    state = freshState(); save(); applyTheme(); render();
+  });
+
+  applyTheme();
+  document.getElementById("themeBtn").textContent = state.theme ? (state.theme === "dark" ? "Dark" : "Light") : "Auto";
+  render();
+  setInterval(tick, 1000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) render(); });
+})();
+</script>

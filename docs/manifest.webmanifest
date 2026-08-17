@@ -1,0 +1,16 @@
+{
+  "name": "Nightward",
+  "short_name": "Nightward",
+  "description": "Wake-window sleep tracking and an adaptive schedule for a 5-month-old.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0E1219",
+  "theme_color": "#0E1219",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
