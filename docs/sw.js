@@ -1,7 +1,7 @@
 // Precache everything, then serve cache-first: once installed the app runs
 // with no server and no network at all. CACHE is stamped with a build hash so
 // a rebuild replaces the old copy instead of serving it forever.
-const CACHE = "nightward-beb63cc67211";
+const CACHE = "nightward-62a5ba7df5cf";
 const FILES = [
   "./", "./index.html", "./manifest.webmanifest",
   "./icon.png", "./icon-192.png", "./icon-512.png"

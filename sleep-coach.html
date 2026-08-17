@@ -6,7 +6,7 @@
       <span class="moon" aria-hidden="true"></span>
       <div>
         <h1>Nightward</h1>
-        <p class="tag" id="tagline">5 months</p>
+        <p class="tag" id="tagline">&nbsp;</p>
       </div>
     </div>
     <button class="ghost" id="themeBtn" type="button" aria-label="Switch theme">Theme</button>
@@ -164,12 +164,13 @@ button:focus-visible { outline:2px solid var(--asleep); outline-offset:2px; bord
 .chip.plan { background:var(--surface2); color:var(--faint); }
 .chip.cap { background:var(--warn-soft); color:var(--warn); }
 
-input[type=time] {
+input[type=time], input[type=date] {
   font:inherit; font-size:12.5px; font-variant-numeric:tabular-nums;
   background:var(--surface2); color:var(--text); border:1px solid var(--line);
   border-radius:7px; padding:3px 6px; min-width:88px;
 }
-input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset:1px; }
+input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px solid var(--asleep); outline-offset:1px; }
+.hint { font-size:12px; color:var(--muted); margin-top:11px; }
 .edits { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:7px; }
 .edits span { font-size:11px; color:var(--faint); }
 
@@ -229,21 +230,46 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
 
   var MIN = 60000, HOUR = 3600000;
 
-  /* ---------------- age profile: 5 months ---------------- */
   var CFG = {
-    napDur:      [90, 75, 45, 30, 25],   // target minutes, by nap index
-    minWW:       100,                    // shortest acceptable wake window (min)
-    maxWW:       168,                    // longest acceptable wake window
-    maxLastWW:   155,                    // ceiling on the final window before bed
-    idealWW:     128,
-    dayMax:      240,                    // ceiling on total day sleep (min)
-    dayMin:      165,
     anchorWake:  "07:00",
     taper:       ["21:00", "20:30", "20:00", "19:30", "19:00"],
     stepDays:    3,
+    napFloor:    20,                     // shortest nap worth planning (min)
+    napCap:      150,                    // longest
+    stretchFrac: 0.25,                   // how far past maxWW a window may be pushed
     barFrom:     6,                      // day bar spans 6:00 -> 22:30
     barTo:       22.5
   };
+
+  /* ---------------- age table ----------------
+     Target sleep by age, transcribed from sleep-stages.md (the sleep-stage
+     setup screen). Minutes. `sleep` is total sleep per 24h, `ww` the wake
+     window band, `naps` the nap count. Per-month from 5 to 24, then two wide
+     catch-all bands. Nothing else in the app hard-codes an age. */
+  var AGE = [
+    { mo: 5,  sleep: [785, 810], ww: [120, 140], naps: [4, 4] },
+    { mo: 6,  sleep: [770, 800], ww: [130, 155], naps: [3, 4] },
+    { mo: 7,  sleep: [765, 790], ww: [140, 170], naps: [3, 3] },
+    { mo: 8,  sleep: [755, 785], ww: [150, 180], naps: [3, 3] },
+    { mo: 9,  sleep: [750, 780], ww: [160, 195], naps: [2, 3] },
+    { mo: 10, sleep: [740, 770], ww: [170, 210], naps: [2, 2] },
+    { mo: 11, sleep: [735, 765], ww: [180, 220], naps: [2, 2] },
+    { mo: 12, sleep: [730, 760], ww: [190, 235], naps: [2, 2] },
+    { mo: 13, sleep: [720, 755], ww: [200, 250], naps: [1, 2] },
+    { mo: 14, sleep: [715, 750], ww: [210, 265], naps: [1, 2] },
+    { mo: 15, sleep: [710, 745], ww: [220, 280], naps: [1, 2] },
+    { mo: 16, sleep: [705, 740], ww: [300, 365], naps: [1, 1] },
+    { mo: 17, sleep: [700, 735], ww: [305, 365], naps: [1, 1] },
+    { mo: 18, sleep: [695, 730], ww: [305, 370], naps: [1, 1] },
+    { mo: 19, sleep: [690, 725], ww: [310, 370], naps: [1, 1] },
+    { mo: 20, sleep: [685, 720], ww: [310, 375], naps: [1, 1] },
+    { mo: 21, sleep: [680, 715], ww: [310, 365], naps: [1, 1] },
+    { mo: 22, sleep: [675, 710], ww: [325, 375], naps: [1, 1] },
+    { mo: 23, sleep: [670, 705], ww: [340, 385], naps: [1, 1] },
+    { mo: 24, sleep: [660, 700], ww: [355, 400], naps: [1, 1] },
+    { mo: 25, sleep: [660, 780], ww: [300, 360], naps: [1, 1] },
+    { mo: 37, sleep: [600, 720], ww: [360, 720], naps: [0, 1] }
+  ];
 
   /* ---------------- storage ---------------- */
   var KEY = "nightward.v1", memOnly = false, mem = null;
@@ -264,6 +290,7 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
   function freshState() {
     return {
       v: 1,
+      birth: null,                 // "YYYY-MM-DD" — the app derives age from this
       today: null,                 // {wake, naps:[{start,end}], bed}
       history: [],
       taper: { step: 0, stepStart: dateKey(Date.now()), hold: false },
@@ -320,56 +347,90 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
   }
   function targetBedtime(refMs) { return atTime(refMs, CFG.taper[state.taper.step]); }
 
+  /* ---------------- age -> targets ---------------- */
+  function ageMonths(nowMs) {
+    if (!state.birth) return null;
+    var b = new Date(keyToDate(state.birth)), n = new Date(nowMs);
+    var m = (n.getFullYear() - b.getFullYear()) * 12 + (n.getMonth() - b.getMonth());
+    if (n.getDate() < b.getDate()) m--;
+    return Math.max(0, m);
+  }
+  function ageLabel(mo) {
+    if (mo < 24) return mo + (mo === 1 ? " month" : " months");
+    var y = Math.floor(mo / 12), r = mo % 12;
+    return y + "y" + (r ? " " + r + "m" : "");
+  }
+  function ageRow(mo) {
+    var m = Math.min(72, Math.max(5, mo));
+    for (var i = AGE.length - 1; i >= 0; i--) if (m >= AGE[i].mo) return AGE[i];
+    return AGE[0];
+  }
+
+  // The table gives 24h totals, never a day/night split, so the night is
+  // assumed to be the gap from tonight's bedtime target to the morning anchor
+  // — capped, because 12h in the crib is not 12h of sleep. Whatever the night
+  // does not hold is the day-sleep budget the naps are cut from.
+  function nightCapFor(mo) { return mo < 9 ? 615 : mo < 16 ? 645 : 660; }
+
+  function nextAnchorWake(bedMs) {
+    var w = atTime(bedMs + 12 * HOUR, CFG.anchorWake);
+    if (w < bedMs) w += 86400000;
+    return w;
+  }
+
+  function profile(refMs) {
+    var mo = ageMonths(refMs);
+    if (mo == null) return null;
+    var r = ageRow(mo);
+    var bed = targetBedtime(refMs);
+    var nightSpan = (nextAnchorWake(bed) - bed) / MIN;
+    var night = Math.min(nightSpan, nightCapFor(mo));
+    var dayMin = Math.max(r.naps[0] * CFG.napFloor, r.sleep[0] - night);
+    var dayMax = Math.max(dayMin, Math.min(r.sleep[1] - night, r.naps[1] * CFG.napCap));
+    return {
+      mo: mo, label: ageLabel(mo), sleep: r.sleep,
+      minWW: r.ww[0], maxWW: r.ww[1],
+      stretch: Math.round(r.ww[1] * CFG.stretchFrac),
+      napsMin: r.naps[0], napsMax: r.naps[1],
+      dayMin: dayMin, dayMax: dayMax, dayTarget: (dayMin + dayMax) / 2,
+      nightSpan: nightSpan, night: night,
+      offTable: mo < 5 ? "under" : mo > 72 ? "over" : null
+    };
+  }
+
   /* ---------------- the planner ----------------
      Wake windows are the unit, not clock times. Given the time the baby
-     actually last woke and today's target bedtime, choose how many naps
-     fit so that the average wake window lands in the healthy band, then
-     chain them forward. Every logged tap re-runs this from the new anchor. */
+     actually last woke, the age band's targets and tonight's bedtime, try
+     every nap count the band allows and chain each one forward; the one that
+     costs least — in bedtime drift, in wake windows pushed past the band, in
+     naps added or dropped — is the plan. Every tap re-runs it from the new
+     anchor, so a nap that ran long reshapes the rest of the day immediately. */
 
-  function napDursFor(startIdx, n, doneMin) {
-    var out = [], total = doneMin;
-    for (var i = 0; i < n; i++) {
-      var d = CFG.napDur[Math.min(startIdx + i, CFG.napDur.length - 1)];
-      if (total + d > CFG.dayMax) d = Math.max(20, CFG.dayMax - total);
-      out.push(d);
-      total += d;
-    }
-    return out;
+  function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
+
+  // Shape of the nap day: a short opener, the second nap longest, everything
+  // after it tapering down, the last one short. Weights, not minutes — they
+  // are scaled to whatever day-sleep budget is left.
+  function napShape(n) {
+    if (n <= 0) return [];
+    if (n === 1) return [1];
+    if (n === 2) return [0.82, 1.18];
+    var w = [0.9, 1.25];
+    for (var i = 2; i < n; i++) w.push(1.25 - 0.55 * (i - 1) / (n - 2));
+    return w;
   }
 
-  function chooseCount(spanMin, startIdx, doneMin, startsAsleep) {
-    var best = null;
-    var lo = startsAsleep ? 1 : 0;
-    var hi = Math.max(lo, CFG.napDur.length - startIdx);
-    for (var n = lo; n <= hi; n++) {
-      var durs = napDursFor(startIdx, n, doneMin);
-      var napTotal = durs.reduce(function (a, b) { return a + b; }, 0);
-      var awake = spanMin - napTotal;
-      var k = startsAsleep ? n : n + 1;
-      if (k <= 0 || awake < 0) continue;
-      var avg = awake / k;
-      // The window that actually decides bedtime settling is the last one.
-      // Reject counts that only "work" by parking the baby awake for hours
-      // before bed — that is the 4-nap day masquerading as a 3-nap day.
-      var lastW = lastWindow(awake, k);
-      var ok = avg >= CFG.minWW && avg <= CFG.maxWW && lastW <= CFG.maxLastWW;
-      var score = Math.abs(avg - CFG.idealWW);
-      var cand = { n: n, durs: durs, awake: awake, k: k, avg: avg, ok: ok, score: score };
-      if (!best || (ok && !best.ok) || (ok === best.ok && score < best.score)) best = cand;
-    }
-    if (!best) {
-      var d0 = napDursFor(startIdx, lo, doneMin);
-      var nt = d0.reduce(function (a, b) { return a + b; }, 0);
-      var k0 = startsAsleep ? Math.max(1, lo) : lo + 1;
-      best = { n: lo, durs: d0, awake: Math.max(0, spanMin - nt), k: k0, avg: 0, ok: false, score: 999 };
-    }
-    return best;
-  }
-
-  function lastWindow(awakeMin, k) {
-    if (k <= 1) return awakeMin;
-    var base = awakeMin / k;
-    return base + Math.min(20, base * 0.18);
+  // Minutes for the naps still to come. A nap that ran long has already spent
+  // the budget, so the ones after it come out shorter on their own.
+  function napPlanDurs(totalNaps, startIdx, doneMin, prof) {
+    var n = totalNaps - startIdx;
+    if (n <= 0) return [];
+    var w = napShape(totalNaps).slice(startIdx), tot = sum(w);
+    var budget = Math.max(n * CFG.napFloor, prof.dayTarget - doneMin);
+    return w.map(function (x) {
+      var d = Math.round(budget * x / tot / 5) * 5;
+      return Math.max(CFG.napFloor, Math.min(CFG.napCap, d));
+    });
   }
 
   // Split the awake time into k windows: the last one runs longest (the
@@ -378,7 +439,7 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
     if (k <= 0) return [];
     if (k === 1) return [awakeMin];
     var base = awakeMin / k;
-    var bonus = Math.min(20, base * 0.18);
+    var bonus = Math.min(20, Math.max(0, base) * 0.18);
     var others = k - 1, off = bonus / others, w = [];
     for (var i = 0; i < others; i++) {
       var ramp = (i - (others - 1) / 2) * 4;
@@ -388,44 +449,131 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
     return w;
   }
 
+  // Hard floor: no wake window is ever shorter than the age band's minimum.
+  // Lift the short ones, pay for it out of whatever slack the others have
+  // (earliest first, so the window before bed keeps its length), and let any
+  // residue push bedtime later rather than shrink a window below the floor.
+  function floorWindows(w, minWW) {
+    var need = 0, i, give;
+    for (i = 0; i < w.length; i++) if (w[i] < minWW) { need += minWW - w[i]; w[i] = minWW; }
+    for (i = 0; i < w.length && need > 0; i++) {
+      give = Math.min(need, w[i] - minWW);
+      w[i] -= give; need -= give;
+    }
+    return w;
+  }
+
+  // The mirror of the floor, and the reason the ramp never invents an overage:
+  // pull anything past maxWW back and spend it on windows that still have
+  // headroom. The total is untouched, so bedtime does not move — only where the
+  // awake time sits. Anything that will not fit is a real stretch: the day is
+  // longer than the band can hold, and it is spread evenly rather than dumped
+  // on one window.
+  function capWindows(w, maxWW) {
+    var excess = 0, room = 0, i;
+    for (i = 0; i < w.length; i++) {
+      if (w[i] > maxWW) { excess += w[i] - maxWW; w[i] = maxWW; }
+      else room += maxWW - w[i];
+    }
+    if (excess <= 0) return w;
+    if (excess > room) {
+      var extra = (excess - room) / w.length;
+      for (i = 0; i < w.length; i++) w[i] = maxWW + extra;
+      return w;
+    }
+    for (i = 0; i < w.length; i++) if (w[i] < maxWW) w[i] += excess * (maxWW - w[i]) / room;
+    return w;
+  }
+
+  /* One candidate rest-of-day: n naps left, chained forward from the cursor.
+     Nap minutes come from the budget, so a smaller n means the same day sleep
+     spread over fewer, longer naps and — the point — fewer, longer windows. */
+  function buildChain(n, ctx) {
+    var prof = ctx.prof;
+    var totalNaps = ctx.startIdx + n;
+    var durs = napPlanDurs(totalNaps, ctx.startIdx, ctx.doneMin, prof);
+    var napTotal = sum(durs);
+    var k = ctx.asleep ? n : n + 1;                      // wake windows left
+    var span = (ctx.bedTarget - ctx.cursor) / MIN;
+    var ws = capWindows(floorWindows(windows(span - napTotal, k), prof.minWW), prof.maxWW);
+
+    var items = [], c = ctx.cursor, wi = 0, i, s, e;
+    for (i = 0; i < n; i++) {
+      if (!(ctx.asleep && i === 0)) c += ws[wi++] * MIN;
+      s = (ctx.asleep && i === 0) ? ctx.inNap.start : c;
+      e = s + durs[i] * MIN;
+      items.push({ idx: ctx.startIdx + i, start: s, end: e, dur: durs[i], current: ctx.asleep && i === 0 });
+      c = e;
+    }
+    if (wi < ws.length) c += ws[wi++] * MIN;             // the window that runs into bedtime
+
+    // Score the trade. Bedtime is the thing being protected, so drift costs
+    // a point a minute; stretching a window past maxWW is allowed but costs
+    // more; going far past it, or off the age band's nap count, is a last resort.
+    var over = 0, worst = 0, o;
+    for (i = 0; i < ws.length; i++) {
+      o = ws[i] - prof.maxWW;
+      if (o > 0) { over += o; if (o > worst) worst = o; }
+    }
+    var drift = (c - ctx.bedTarget) / MIN;
+    var pen = 0;
+    if (totalNaps < prof.napsMin) pen += (prof.napsMin - totalNaps) * 15;
+    if (totalNaps > prof.napsMax) pen += (totalNaps - prof.napsMax) * 80;
+
+    return {
+      n: n, totalNaps: totalNaps, items: items, durs: durs, ws: ws, napTotal: napTotal,
+      bedProj: c, drift: drift, over: over, worst: worst,
+      score: Math.abs(drift) + over * 1.2 + pen + (worst > prof.stretch ? 500 : 0)
+    };
+  }
+
   function computePlan() {
     var t = state.today;
     if (!t || !t.wake) return null;
-    if (t.bed) return { night: true, bedTarget: targetBedtime(t.wake) };
+    var prof = profile(t.wake);
+    if (!prof) return null;
+    if (t.bed) return { night: true, prof: prof, bedTarget: targetBedtime(t.wake) };
 
-    var bedTarget = targetBedtime(t.wake);
     var naps = t.naps || [];
     var last = naps.length ? naps[naps.length - 1] : null;
     var inNap = last && last.end == null ? last : null;
     var done = naps.filter(function (n) { return n.end != null; });
-    var doneMin = done.reduce(function (a, n) { return a + (n.end - n.start) / MIN; }, 0);
 
-    var cursor, startIdx, startsAsleep;
-    if (inNap) { cursor = inNap.start; startIdx = naps.length - 1; startsAsleep = true; }
+    var ctx = {
+      prof: prof, inNap: inNap, bedTarget: targetBedtime(t.wake),
+      doneMin: done.reduce(function (a, n) { return a + (n.end - n.start) / MIN; }, 0)
+    };
+    if (inNap) { ctx.cursor = inNap.start; ctx.startIdx = naps.length - 1; ctx.asleep = true; }
     else {
-      cursor = done.length ? done[done.length - 1].end : t.wake;
-      startIdx = naps.length; startsAsleep = false;
+      ctx.cursor = done.length ? done[done.length - 1].end : t.wake;
+      ctx.startIdx = naps.length; ctx.asleep = false;
     }
 
-    var pick = chooseCount((bedTarget - cursor) / MIN, startIdx, doneMin, startsAsleep);
-    var ws = windows(pick.awake, pick.k);
-
-    var items = [], c = cursor, wi = 0;
-    for (var i = 0; i < pick.n; i++) {
-      if (!startsAsleep) c += ws[wi++] * MIN;
-      var s = (startsAsleep && i === 0) ? inNap.start : c;
-      var e = s + pick.durs[i] * MIN;
-      items.push({ idx: startIdx + i, start: s, end: e, dur: pick.durs[i], current: startsAsleep && i === 0 });
-      c = e;
-      if (startsAsleep) c += ws[wi++] * MIN;
+    // Search every nap count the band allows and one either side of it. Below
+    // the band because a nap that ran long is best paid for by dropping a nap
+    // and letting the windows stretch; above it because a day that has come
+    // apart late is better rescued with a catnap than with a five-hour window.
+    // Leaving the band is scored against, so it only happens when it wins.
+    var lo = ctx.asleep ? 1 : 0;
+    var hi = Math.max(lo, prof.napsMax - ctx.startIdx + 1);
+    var best = null;
+    for (var n = lo; n <= hi; n++) {
+      var cand = buildChain(n, ctx);
+      if (!best || cand.score < best.score) best = cand;
     }
-    if (!startsAsleep) c += ws[wi++] * MIN;
 
-    var projDay = doneMin + pick.durs.reduce(function (a, b) { return a + b; }, 0);
     return {
-      night: false, items: items, bedProj: c, bedTarget: bedTarget,
-      doneMin: doneMin, projDay: projDay, inNap: inNap,
-      lastWake: cursor, avgWW: pick.avg, napsLeft: pick.n, windows: ws, startsAsleep: startsAsleep
+      night: false, prof: prof, items: best.items, bedProj: best.bedProj,
+      bedTarget: ctx.bedTarget, doneMin: ctx.doneMin, inNap: inNap, lastWake: ctx.cursor,
+      projDay: ctx.doneMin + best.napTotal,
+      napsLeft: best.n, totalNaps: best.totalNaps, windows: best.ws,
+      avgWW: best.ws.length ? sum(best.ws) / best.ws.length : 0,
+      longestWW: best.ws.length ? Math.max.apply(null, best.ws) : 0,
+      stretched: best.worst > Math.max(20, prof.maxWW * 0.1),
+      dropped: Math.max(0, prof.napsMin - best.totalNaps),
+      added: Math.max(0, best.totalNaps - prof.napsMax),
+      startsAsleep: ctx.asleep,
+      idealDurs: napPlanDurs(best.totalNaps, 0, 0, prof)
     };
   }
 
@@ -451,7 +599,7 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
 
   /* ---------------- coach notes ---------------- */
   function notes(plan, now) {
-    var out = [], t = state.today;
+    var out = [], t = state.today, prof = plan && plan.prof;
     if (!plan || plan.night) return out;
 
     var anchor = atTime(t.wake, CFG.anchorWake);
@@ -462,23 +610,22 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
     var drift = (plan.bedProj - plan.bedTarget) / MIN;
     if (drift > 20) {
       out.push({ tone: "warn", html: "<b>Running " + dur(drift) + " late.</b> On this chain bedtime lands at " + hm(plan.bedProj) + " instead of " + hm(plan.bedTarget) + ". Trim the next nap or shorten a window." });
-    } else if (drift < -25) {
-      out.push({ tone: "", html: "<b>" + dur(-drift) + " of slack.</b> Bedtime would land at " + hm(plan.bedProj) + ". Stretch the last wake window rather than adding sleep." });
     }
 
-    if (plan.doneMin >= CFG.dayMax) {
-      out.push({ tone: "warn", html: "<b>Day sleep is over budget</b> at " + dur(plan.doneMin) + ". Past about " + dur(CFG.dayMax) + " the night starts paying for it — cap the next nap." });
-    } else if (plan.napsLeft === 0 && plan.projDay < CFG.dayMin) {
+    if (plan.dropped > 0) {
+      out.push({ tone: "", html: "<b>Down to " + plan.totalNaps + " nap" + (plan.totalNaps === 1 ? "" : "s") + " today.</b> " + prof.napsMin + " no longer fit before " + hm(plan.bedTarget) + " — one comes out and the wake windows carry the difference." });
+    }
+    if (plan.added > 0) {
+      out.push({ tone: "", html: "<b>An extra nap, " + plan.totalNaps + " today.</b> The day has run late enough that the alternative is a wake window " + prof.label + " cannot hold. Keep it short and treat it as a bridge to " + hm(plan.bedTarget) + "." });
+    }
+    if (plan.stretched) {
+      out.push({ tone: "warn", html: "<b>Windows stretched to " + dur(plan.longestWW) + ".</b> That is past the " + dur(prof.minWW) + "–" + dur(prof.maxWW) + " band for " + prof.label + " — the trade for holding bedtime at " + hm(plan.bedTarget) + ". Expect a harder settle." });
+    }
+
+    if (plan.doneMin >= prof.dayMax) {
+      out.push({ tone: "warn", html: "<b>Day sleep is over budget</b> at " + dur(plan.doneMin) + ". Past about " + dur(prof.dayMax) + " the night starts paying for it — cap the next nap." });
+    } else if (plan.napsLeft === 0 && plan.projDay < prof.dayMin) {
       out.push({ tone: "warn", html: "<b>Light day at " + dur(plan.projDay) + ".</b> Expect an overtired evening — move bedtime up 20–30 minutes tonight." });
-    }
-
-    var lastNap = plan.items.length ? plan.items[plan.items.length - 1] : null;
-    if (lastNap && state.taper.step >= 3 && lastNap.end > atTime(t.wake, "16:45")) {
-      out.push({ tone: "", html: "<b>Last nap ends " + hm(lastNap.end) + ".</b> Once bedtime is at 7:30 or earlier, keep that nap finishing by 4:30pm." });
-    }
-
-    if (plan.avgWW && plan.avgWW > CFG.maxWW) {
-      out.push({ tone: "warn", html: "<b>Windows are stretching to " + dur(plan.avgWW) + ".</b> That's past what 5 months holds comfortably — this is the overtired path to a 5am waking." });
     }
 
     if (!out.length) {
@@ -524,16 +671,25 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
     main.innerHTML = "";
     live = {};
 
-    document.getElementById("tagline").textContent =
-      "5 months · bedtime " + hm(atTime(Date.now(), CFG.taper[state.taper.step]));
+    var mo = ageMonths(Date.now());
+    document.getElementById("tagline").textContent = mo == null
+      ? "set the birth date"
+      : ageLabel(mo) + " · bedtime " + hm(atTime(Date.now(), CFG.taper[state.taper.step]));
 
     if (memOnly) {
       main.appendChild(el("div", "banner",
         "This browser is blocking local storage, so logs will disappear when the page reloads. Open the artifact link directly in Safari rather than in a preview pane."));
     }
 
+    if (mo == null) { main.appendChild(birthCard(true)); return; }
+
     var t = state.today;
-    if (!t || !t.wake) { main.appendChild(startCard()); main.appendChild(taperCard()); return; }
+    if (!t || !t.wake) {
+      main.appendChild(startCard());
+      main.appendChild(profileCard());
+      main.appendChild(taperCard());
+      return;
+    }
 
     var plan = computePlan();
     main.appendChild(heroCard(plan));
@@ -542,12 +698,70 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
       main.appendChild(timelineCard(plan));
     }
     main.appendChild(statsCard(plan));
-    main.appendChild(taperCard());
     var ns = notes(plan, Date.now());
     if (ns.length) main.appendChild(notesCard(ns));
+    main.appendChild(profileCard());
+    main.appendChild(taperCard());
     main.appendChild(logCard(plan));
 
     tick();
+  }
+
+  function birthCard(setup) {
+    var c = el("section", "card start");
+    c.appendChild(el("div", "big", "Birth date"));
+    c.appendChild(el("p", null, "Age is what the whole schedule hangs on — wake windows, nap lengths and how many naps all come off the age table."));
+    var input = el("input");
+    input.type = "date";
+    input.value = state.birth || "";
+    input.max = dateKey(Date.now());
+    input.style.fontSize = "16px";
+    input.style.padding = "8px 10px";
+    c.appendChild(input);
+    var row = el("div", "actions");
+    row.appendChild(btn("act primary", "Save", function () {
+      if (!input.value) return;
+      state.birth = input.value;
+      save(); render();
+    }));
+    c.appendChild(row);
+    if (setup) c.appendChild(el("p", null, "The table runs from 5 to 72 months. Younger than that and it holds at the 5-month row."));
+    return c;
+  }
+
+  function profileCard() {
+    var prof = profile(Date.now());
+    var c = el("section", "card");
+    c.appendChild(el("h2", null, "Age profile" + '<span class="rt">' + prof.label + "</span>"));
+
+    var g = el("div", "stats");
+    g.appendChild(stat("Wake window", dur(prof.minWW) + "–" + dur(prof.maxWW), "",
+      "never under " + dur(prof.minWW)));
+    g.appendChild(stat("Naps",
+      prof.napsMin === prof.napsMax ? String(prof.napsMax) : prof.napsMin + "–" + prof.napsMax, "",
+      "day sleep " + dur(prof.dayMin) + "–" + dur(prof.dayMax)));
+    c.appendChild(g);
+
+    c.appendChild(el("div", "hint",
+      "Target " + dur(prof.sleep[0]) + "–" + dur(prof.sleep[1]) + " of sleep in 24h, of which the night is assumed to hold " +
+      dur(prof.night) + "." +
+      (prof.offTable === "under" ? " Age is below the table — holding at the 5-month row."
+        : prof.offTable === "over" ? " Age is past the table — holding at the 37–72 month row." : "")));
+
+    var edits = el("div", "edits");
+    edits.appendChild(el("span", null, "born"));
+    var inp = el("input");
+    inp.type = "date";
+    inp.value = state.birth;
+    inp.max = dateKey(Date.now());
+    inp.onchange = function () {
+      if (!inp.value) return;
+      state.birth = inp.value;
+      save(); render();
+    };
+    edits.appendChild(inp);
+    c.appendChild(edits);
+    return c;
   }
 
   function startCard() {
@@ -657,7 +871,8 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
     state.today.naps.forEach(function (n, i) {
       if (n.end == null) return;
       var mins = (n.end - n.start) / MIN;
-      var over = mins > CFG.napDur[Math.min(i, CFG.napDur.length - 1)] + 20;
+      var ideal = plan.idealDurs[Math.min(i, plan.idealDurs.length - 1)] || 0;
+      var over = mins > ideal + 20;
       tl.appendChild(row("done",
         "Nap " + (i + 1) + (over ? '<span class="chip cap">long</span>' : ""),
         hm(n.start) + " – " + hm(n.end), dur(mins),
@@ -732,17 +947,18 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
     var doneMin = plan.night
       ? (state.today.naps || []).reduce(function (a, n) { return a + (n.end ? (n.end - n.start) / MIN : 0); }, 0)
       : plan.doneMin;
-    var cls = doneMin > CFG.dayMax ? "warn" : doneMin >= CFG.dayMin ? "good" : "";
+    var prof = plan.prof;
+    var cls = doneMin > prof.dayMax ? "warn" : doneMin >= prof.dayMin ? "good" : "";
     g.appendChild(stat("Day sleep", dur(doneMin), cls,
-      plan.night ? "target " + dur(CFG.dayMin) + "–" + dur(CFG.dayMax)
-                 : "projected " + dur(plan.projDay) + " of " + dur(CFG.dayMax)));
+      plan.night ? "target " + dur(prof.dayMin) + "–" + dur(prof.dayMax)
+                 : "projected " + dur(plan.projDay) + " of " + dur(prof.dayMax)));
 
     var h = state.history[0];
     if (state.today.bed) {
       g.appendChild(stat("Asleep since", hm(state.today.bed), "", "night in progress"));
     } else if (h && h.bed && h.morning) {
       var nightMin = (h.morning - h.bed) / MIN;
-      g.appendChild(stat("Last night", dur(nightMin), nightMin >= 630 ? "good" : "warn",
+      g.appendChild(stat("Last night", dur(nightMin), nightMin >= prof.night - 30 ? "good" : "warn",
         hm(h.bed) + " → " + hm(h.morning)));
     } else {
       g.appendChild(stat("Last night", "—", "", "logs after your first full night"));
@@ -819,6 +1035,7 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
 
   function logCard(plan) {
     if (!state.history.length) return el("div");
+    var good = plan.prof.night - 30;
     var c = el("section", "card");
     c.appendChild(el("h2", null, "Recent nights"));
     var tl = el("div", "tl");
@@ -826,7 +1043,7 @@ input[type=time]:focus-visible { outline:2px solid var(--asleep); outline-offset
       if (!h.bed || !h.morning) return;
       var mins = (h.morning - h.bed) / MIN;
       var day = (h.naps || []).reduce(function (a, n) { return a + (n.end ? (n.end - n.start) / MIN : 0); }, 0);
-      tl.appendChild(row(mins >= 630 ? "done" : "plan",
+      tl.appendChild(row(mins >= good ? "done" : "plan",
         prettyDate(h.date),
         hm(h.bed) + " → " + hm(h.morning) + " · day sleep " + dur(day),
         dur(mins)));
