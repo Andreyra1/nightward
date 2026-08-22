@@ -235,7 +235,9 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     taper:       ["21:00", "20:30", "20:00", "19:30", "19:00"],
     stepDays:    3,
     napFloor:    20,                     // shortest nap worth planning (min)
-    napCap:      150,                    // longest
+    napCap:      120,                    // longest — no nap runs past two hours
+    lastNapMin:  20,                     // the day's last nap is a catnap:
+    lastNapMax:  30,                     //   20-30 min, never more
     stretchFrac: 0.25,                   // how far past maxWW a window may be pushed
     barFrom:     6,                      // day bar spans 6:00 -> 22:30
     barTo:       22.5
@@ -385,8 +387,10 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     var bed = targetBedtime(refMs);
     var nightSpan = (nextAnchorWake(bed) - bed) / MIN;
     var night = Math.min(nightSpan, nightCapFor(mo));
+    // The day budget is bounded by what the nap count we aim for can actually
+    // hold, now that naps are capped at two hours and the last one at 30 min.
     var dayMin = Math.max(r.naps[0] * CFG.napFloor, r.sleep[0] - night);
-    var dayMax = Math.max(dayMin, Math.min(r.sleep[1] - night, r.naps[1] * CFG.napCap));
+    var dayMax = Math.max(dayMin, Math.min(r.sleep[1] - night, napCapacity(r.naps[0])));
     return {
       mo: mo, label: ageLabel(mo), sleep: r.sleep,
       minWW: r.ww[0], maxWW: r.ww[1],
@@ -408,16 +412,18 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
 
   function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
 
-  // Shape of the nap day: a short opener, the second nap longest, everything
-  // after it tapering down, the last one short. Weights, not minutes — they
-  // are scaled to whatever day-sleep budget is left.
-  function napShape(n) {
-    if (n <= 0) return [];
-    if (n === 1) return [1];
-    if (n === 2) return [0.82, 1.18];
-    var w = [0.9, 1.25];
-    for (var i = 2; i < n; i++) w.push(1.25 - 0.55 * (i - 1) / (n - 2));
-    return w;
+  // Shape of the nap day: the last nap is a 20-30 minute catnap — a bridge to
+  // bedtime, not day sleep — and every nap before it takes an equal share of
+  // what is left. A day of one nap has no bridge to build, so that nap is a
+  // real nap and only the two-hour cap applies to it.
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function round5(v) { return Math.round(v / 5) * 5; }
+
+  // The most day sleep n naps can legitimately hold, given the caps above.
+  function napCapacity(n) {
+    if (n <= 0) return 0;
+    if (n === 1) return CFG.napCap;
+    return (n - 1) * CFG.napCap + CFG.lastNapMax;
   }
 
   // Minutes for the naps still to come. A nap that ran long has already spent
@@ -425,12 +431,21 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
   function napPlanDurs(totalNaps, startIdx, doneMin, prof) {
     var n = totalNaps - startIdx;
     if (n <= 0) return [];
-    var w = napShape(totalNaps).slice(startIdx), tot = sum(w);
     var budget = Math.max(n * CFG.napFloor, prof.dayTarget - doneMin);
-    return w.map(function (x) {
-      var d = Math.round(budget * x / tot / 5) * 5;
-      return Math.max(CFG.napFloor, Math.min(CFG.napCap, d));
-    });
+
+    // Only nap of the day: no catnap rule, just the cap.
+    if (totalNaps === 1) return [clamp(round5(budget), CFG.napFloor, CFG.napCap)];
+
+    // The last nap of the day is always in the catnap band. It is taken off
+    // the top; the earlier ones still to come split whatever remains equally.
+    var last = clamp(round5(budget - (n - 1) * CFG.napFloor), CFG.lastNapMin, CFG.lastNapMax);
+    var durs = [];
+    if (n > 1) {
+      var each = clamp(round5((budget - last) / (n - 1)), CFG.napFloor, CFG.napCap);
+      for (var i = 0; i < n - 1; i++) durs.push(each);
+    }
+    durs.push(last);
+    return durs;
   }
 
   // Split the awake time into k windows: the last one runs longest (the
@@ -517,7 +532,11 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     }
     var drift = (c - ctx.bedTarget) / MIN;
     var pen = 0;
+    // Where the band gives an interval — 3-4 naps, say — the low end is the
+    // target, not the middle: fewer, longer naps and longer windows. Every nap
+    // above napsMin is charged for, and going past napsMax stays a last resort.
     if (totalNaps < prof.napsMin) pen += (prof.napsMin - totalNaps) * 15;
+    if (totalNaps > prof.napsMin) pen += (totalNaps - prof.napsMin) * 30;
     if (totalNaps > prof.napsMax) pen += (totalNaps - prof.napsMax) * 80;
 
     return {
