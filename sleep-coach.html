@@ -290,7 +290,7 @@ input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-vis
       today: null,                 // {wake, naps:[{start,end}], bed}
       history: [],
       bedtime: CFG.bedtime,        // "HH:MM", set by hand
-      custom: { sleep: null, naps: null },   // null = follow the age table
+      custom: { sleep: null, naps: null, ww: null },   // null = follow the age table
       theme: null
     };
   }
@@ -302,7 +302,7 @@ input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-vis
     if (s.taper) s.bedtime = ["21:00", "20:30", "20:00", "19:30", "19:00"][s.taper.step];
     delete s.taper;
     if (!s.bedtime) s.bedtime = CFG.bedtime;
-    if (!s.custom) s.custom = { sleep: null, naps: null };
+    if (!s.custom) s.custom = { sleep: null, naps: null, ww: null };
     return s;
   }
 
@@ -365,6 +365,11 @@ input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-vis
   // does not hold is the day-sleep budget the naps are cut from.
   function nightCapFor(mo) { return mo < 9 ? 615 : mo < 16 ? 645 : 660; }
 
+  function around(v, row) {
+    var h = (row[1] - row[0]) / 2;
+    return [Math.max(0, v - h), v + h];
+  }
+
   function nextAnchorWake(bedMs) {
     var w = atTime(bedMs + 12 * HOUR, CFG.anchorWake);
     if (w < bedMs) w += 86400000;
@@ -375,11 +380,11 @@ input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-vis
     var mo = ageMonths(refMs);
     if (mo == null) return null;
     var r = ageRow(mo), c = state.custom;
-    // A sleep total set by hand keeps the age row's tolerance, re-centred on
-    // the chosen number. A nap count set by hand is the whole band, and the
-    // planner holds to it (see computePlan).
-    var half = (r.sleep[1] - r.sleep[0]) / 2;
-    var sleep = c.sleep == null ? r.sleep : [c.sleep - half, c.sleep + half];
+    // A sleep total or wake window set by hand keeps the age row's tolerance,
+    // re-centred on the chosen number. A nap count set by hand is the whole
+    // band, and the planner holds to it (see computePlan).
+    var sleep = c.sleep == null ? r.sleep : around(c.sleep, r.sleep);
+    var ww = c.ww == null ? r.ww : around(c.ww, r.ww);
     var naps = c.naps == null ? r.naps : [c.naps, c.naps];
     var bed = targetBedtime(refMs);
     var nightSpan = (nextAnchorWake(bed) - bed) / MIN;
@@ -389,9 +394,9 @@ input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-vis
     var dayMin = Math.max(naps[0] * CFG.napFloor, sleep[0] - night);
     var dayMax = Math.max(dayMin, Math.min(sleep[1] - night, napCapacity(naps[0])));
     return {
-      mo: mo, label: ageLabel(mo), sleep: sleep, recSleep: r.sleep, recNaps: r.naps,
-      minWW: r.ww[0], maxWW: r.ww[1],
-      stretch: Math.round(r.ww[1] * CFG.stretchFrac),
+      mo: mo, label: ageLabel(mo), sleep: sleep, recSleep: r.sleep, recNaps: r.naps, recWW: r.ww,
+      minWW: ww[0], maxWW: ww[1],
+      stretch: Math.round(ww[1] * CFG.stretchFrac),
       napsMin: naps[0], napsMax: naps[1], napsFixed: c.naps != null,
       dayMin: dayMin, dayMax: dayMax, dayTarget: (dayMin + dayMax) / 2,
       nightSpan: nightSpan, night: night,
@@ -638,7 +643,7 @@ input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-vis
       out.push({ tone: "", html: "<b>An extra nap, " + plan.totalNaps + " today.</b> The day has run late enough that the alternative is a wake window " + prof.label + " cannot hold. Keep it short and treat it as a bridge to " + hm(plan.bedTarget) + "." });
     }
     if (plan.stretched) {
-      out.push({ tone: "warn", html: "<b>Windows stretched to " + dur(plan.longestWW) + ".</b> That is past the " + dur(prof.minWW) + "–" + dur(prof.maxWW) + " band for " + prof.label + " — " + (prof.napsFixed
+      out.push({ tone: "warn", html: "<b>Windows stretched to " + dur(plan.longestWW) + ".</b> That is past the " + dur(prof.minWW) + "–" + dur(prof.maxWW) + " band " + (state.custom.ww == null ? "for " + prof.label : "around your " + dur(state.custom.ww)) + " — " + (prof.napsFixed
         ? "what " + prof.napsMax + " nap" + (prof.napsMax === 1 ? "" : "s") + " and a " + hm(plan.bedTarget) + " bedtime cost"
         : "the trade for holding bedtime at " + hm(plan.bedTarget)) + ". Expect a harder settle." });
     }
@@ -752,11 +757,14 @@ input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-vis
     var c = el("section", "card");
     c.appendChild(el("h2", null, "Targets" + '<span class="rt">' + prof.label + "</span>"));
 
-    // Naps and sleep follow the age table until set by hand; bedtime is always
-    // the user's. The recommended value stays on show either way.
-    var sets = el("div", "sets"), napOpts = [["", "Auto"]], sleepOpts = [["", "Auto"]], i;
+    // Wake window, naps and sleep follow the age table until set by hand;
+    // bedtime is always the user's. The recommended value stays on show either way.
+    var sets = el("div", "sets"), wwOpts = [["", "Auto"]], napOpts = [["", "Auto"]], sleepOpts = [["", "Auto"]], i;
+    for (i = 60; i <= 420; i += 10) wwOpts.push([i, dur(i)]);       // 1h-7h in tens
     for (i = 0; i <= 5; i++) napOpts.push([i, i + (i === 1 ? " nap" : " naps")]);
     for (i = 540; i <= 900; i += 15) sleepOpts.push([i, dur(i)]);   // 9h-15h in quarter hours
+    sets.appendChild(setting("Wake window", "recommended " + band(prof.recWW, dur),
+      picker(wwOpts, cu.ww, function (v) { cu.ww = v; })));
     sets.appendChild(setting("Naps", "recommended " + band(prof.recNaps, String),
       picker(napOpts, cu.naps, function (v) { cu.naps = v; })));
     sets.appendChild(setting("Sleep in 24h", "recommended " + band(prof.recSleep, dur),
