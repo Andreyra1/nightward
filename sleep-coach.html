@@ -164,28 +164,23 @@ button:focus-visible { outline:2px solid var(--asleep); outline-offset:2px; bord
 .chip.plan { background:var(--surface2); color:var(--faint); }
 .chip.cap { background:var(--warn-soft); color:var(--warn); }
 
-input[type=time], input[type=date] {
+input[type=time], input[type=date], select {
   font:inherit; font-size:12.5px; font-variant-numeric:tabular-nums;
   background:var(--surface2); color:var(--text); border:1px solid var(--line);
   border-radius:7px; padding:3px 6px; min-width:88px;
 }
-input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px solid var(--asleep); outline-offset:1px; }
+input[type=time]:focus-visible, input[type=date]:focus-visible, select:focus-visible { outline:2px solid var(--asleep); outline-offset:1px; }
 .hint { font-size:12px; color:var(--muted); margin-top:11px; }
 .edits { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:7px; }
 .edits span { font-size:11px; color:var(--faint); }
 
-/* ---- taper ---- */
-.ladder { display:flex; gap:5px; margin:2px 0 13px; }
-.step { flex:1; text-align:center; }
-.step .bararc { height:5px; border-radius:3px; background:var(--track); margin-bottom:6px; }
-.step.past .bararc { background:var(--asleep-line); }
-.step.cur .bararc { background:var(--asleep); }
-.step .lbl { font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums; }
-.step.cur .lbl { color:var(--text); font-weight:640; }
-.taperfoot { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.taperfoot .info { font-size:12.5px; color:var(--muted); }
-.taperfoot .btns { display:flex; gap:6px; }
 .ghost.on { background:var(--asleep-soft); color:var(--asleep); border-color:var(--asleep-line); }
+
+/* ---- targets ---- */
+.sets { margin:-6px 0 12px; }
+.set { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 0; }
+.set + .set { border-top:1px solid var(--line); }
+.set .ctl { display:flex; gap:6px; align-items:center; }
 
 /* ---- stats ---- */
 .stats { display:grid; grid-template-columns:1fr 1fr; gap:11px; }
@@ -232,8 +227,7 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
 
   var CFG = {
     anchorWake:  "07:00",
-    taper:       ["21:00", "20:30", "20:00", "19:30", "19:00"],
-    stepDays:    3,
+    bedtime:     "19:00",                // recommended bedtime; the user sets their own
     napFloor:    20,                     // shortest nap worth planning (min)
     napCap:      120,                    // longest — no nap runs past two hours
     lastNapMin:  20,                     // the day's last nap is a catnap:
@@ -295,19 +289,29 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
       birth: null,                 // "YYYY-MM-DD" — the app derives age from this
       today: null,                 // {wake, naps:[{start,end}], bed}
       history: [],
-      taper: { step: 0, stepStart: dateKey(Date.now()), hold: false },
+      bedtime: CFG.bedtime,        // "HH:MM", set by hand
+      custom: { sleep: null, naps: null },   // null = follow the age table
       theme: null
     };
   }
 
-  var state = load() || mem || freshState();
+  // Saves from before bedtime was set by hand carry a taper ladder instead;
+  // the rung it had reached becomes the bedtime, so nothing moves on upgrade.
+  function upgrade(s) {
+    if (!s) return s;
+    if (s.taper) s.bedtime = ["21:00", "20:30", "20:00", "19:30", "19:00"][s.taper.step];
+    delete s.taper;
+    if (!s.bedtime) s.bedtime = CFG.bedtime;
+    if (!s.custom) s.custom = { sleep: null, naps: null };
+    return s;
+  }
+
+  var state = upgrade(load() || mem) || freshState();
 
   /* ---------------- time helpers ---------------- */
   function pad(n) { return String(n).padStart(2, "0"); }
   function dateKey(ms) { var d = new Date(ms); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
   function keyToDate(k) { var p = k.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).getTime(); }
-  function daysBetween(k1, k2) { return Math.round((keyToDate(k2) - keyToDate(k1)) / 86400000); }
-  function addDays(k, n) { var d = new Date(keyToDate(k)); d.setDate(d.getDate() + n); return dateKey(d.getTime()); }
 
   function hm(ms) {
     var d = new Date(ms), h = d.getHours(), m = d.getMinutes();
@@ -334,20 +338,7 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     return d.getTime();
   }
 
-  /* ---------------- taper ---------------- */
-  function advanceTaper() {
-    var t = state.taper;
-    if (t.hold || t.step >= CFG.taper.length - 1) return;
-    var elapsed = daysBetween(t.stepStart, dateKey(Date.now()));
-    var adv = Math.floor(elapsed / CFG.stepDays);
-    if (adv > 0) {
-      var next = Math.min(CFG.taper.length - 1, t.step + adv);
-      t.stepStart = addDays(t.stepStart, (next - t.step) * CFG.stepDays);
-      t.step = next;
-      save();
-    }
-  }
-  function targetBedtime(refMs) { return atTime(refMs, CFG.taper[state.taper.step]); }
+  function targetBedtime(refMs) { return atTime(refMs, state.bedtime); }
 
   /* ---------------- age -> targets ---------------- */
   function ageMonths(nowMs) {
@@ -383,19 +374,25 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
   function profile(refMs) {
     var mo = ageMonths(refMs);
     if (mo == null) return null;
-    var r = ageRow(mo);
+    var r = ageRow(mo), c = state.custom;
+    // A sleep total set by hand keeps the age row's tolerance, re-centred on
+    // the chosen number. A nap count set by hand is the whole band, and the
+    // planner holds to it (see computePlan).
+    var half = (r.sleep[1] - r.sleep[0]) / 2;
+    var sleep = c.sleep == null ? r.sleep : [c.sleep - half, c.sleep + half];
+    var naps = c.naps == null ? r.naps : [c.naps, c.naps];
     var bed = targetBedtime(refMs);
     var nightSpan = (nextAnchorWake(bed) - bed) / MIN;
     var night = Math.min(nightSpan, nightCapFor(mo));
     // The day budget is bounded by what the nap count we aim for can actually
     // hold, now that naps are capped at two hours and the last one at 30 min.
-    var dayMin = Math.max(r.naps[0] * CFG.napFloor, r.sleep[0] - night);
-    var dayMax = Math.max(dayMin, Math.min(r.sleep[1] - night, napCapacity(r.naps[0])));
+    var dayMin = Math.max(naps[0] * CFG.napFloor, sleep[0] - night);
+    var dayMax = Math.max(dayMin, Math.min(sleep[1] - night, napCapacity(naps[0])));
     return {
-      mo: mo, label: ageLabel(mo), sleep: r.sleep,
+      mo: mo, label: ageLabel(mo), sleep: sleep, recSleep: r.sleep, recNaps: r.naps,
       minWW: r.ww[0], maxWW: r.ww[1],
       stretch: Math.round(r.ww[1] * CFG.stretchFrac),
-      napsMin: r.naps[0], napsMax: r.naps[1],
+      napsMin: naps[0], napsMax: naps[1], napsFixed: c.naps != null,
       dayMin: dayMin, dayMax: dayMax, dayTarget: (dayMin + dayMax) / 2,
       nightSpan: nightSpan, night: night,
       offTable: mo < 5 ? "under" : mo > 72 ? "over" : null
@@ -575,6 +572,9 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     // Leaving the band is scored against, so it only happens when it wins.
     var lo = ctx.asleep ? 1 : 0;
     var hi = Math.max(lo, prof.napsMax - ctx.startIdx + 1);
+    // A nap count set by hand is not up for trade: plan exactly that many and
+    // let the windows and bedtime absorb the day.
+    if (prof.napsFixed) lo = hi = Math.max(lo, prof.napsMax - ctx.startIdx);
     var best = null;
     for (var n = lo; n <= hi; n++) {
       var cand = buildChain(n, ctx);
@@ -589,8 +589,8 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
       avgWW: best.ws.length ? sum(best.ws) / best.ws.length : 0,
       longestWW: best.ws.length ? Math.max.apply(null, best.ws) : 0,
       stretched: best.worst > Math.max(20, prof.maxWW * 0.1),
-      dropped: Math.max(0, prof.napsMin - best.totalNaps),
-      added: Math.max(0, best.totalNaps - prof.napsMax),
+      dropped: prof.napsFixed ? 0 : Math.max(0, prof.napsMin - best.totalNaps),
+      added: prof.napsFixed ? 0 : Math.max(0, best.totalNaps - prof.napsMax),
       startsAsleep: ctx.asleep,
       idealDurs: napPlanDurs(best.totalNaps, 0, 0, prof)
     };
@@ -638,7 +638,9 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
       out.push({ tone: "", html: "<b>An extra nap, " + plan.totalNaps + " today.</b> The day has run late enough that the alternative is a wake window " + prof.label + " cannot hold. Keep it short and treat it as a bridge to " + hm(plan.bedTarget) + "." });
     }
     if (plan.stretched) {
-      out.push({ tone: "warn", html: "<b>Windows stretched to " + dur(plan.longestWW) + ".</b> That is past the " + dur(prof.minWW) + "–" + dur(prof.maxWW) + " band for " + prof.label + " — the trade for holding bedtime at " + hm(plan.bedTarget) + ". Expect a harder settle." });
+      out.push({ tone: "warn", html: "<b>Windows stretched to " + dur(plan.longestWW) + ".</b> That is past the " + dur(prof.minWW) + "–" + dur(prof.maxWW) + " band for " + prof.label + " — " + (prof.napsFixed
+        ? "what " + prof.napsMax + " nap" + (prof.napsMax === 1 ? "" : "s") + " and a " + hm(plan.bedTarget) + " bedtime cost"
+        : "the trade for holding bedtime at " + hm(plan.bedTarget)) + ". Expect a harder settle." });
     }
 
     if (plan.doneMin >= prof.dayMax) {
@@ -685,7 +687,6 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
   }
 
   function render() {
-    advanceTaper();
     var main = document.getElementById("main");
     main.innerHTML = "";
     live = {};
@@ -693,7 +694,7 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     var mo = ageMonths(Date.now());
     document.getElementById("tagline").textContent = mo == null
       ? "set the birth date"
-      : ageLabel(mo) + " · bedtime " + hm(atTime(Date.now(), CFG.taper[state.taper.step]));
+      : ageLabel(mo) + " · bedtime " + hm(targetBedtime(Date.now()));
 
     if (memOnly) {
       main.appendChild(el("div", "banner",
@@ -706,7 +707,6 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     if (!t || !t.wake) {
       main.appendChild(startCard());
       main.appendChild(profileCard());
-      main.appendChild(taperCard());
       return;
     }
 
@@ -720,7 +720,6 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     var ns = notes(plan, Date.now());
     if (ns.length) main.appendChild(notesCard(ns));
     main.appendChild(profileCard());
-    main.appendChild(taperCard());
     main.appendChild(logCard(plan));
 
     tick();
@@ -749,21 +748,46 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
   }
 
   function profileCard() {
-    var prof = profile(Date.now());
+    var prof = profile(Date.now()), cu = state.custom;
     var c = el("section", "card");
-    c.appendChild(el("h2", null, "Age profile" + '<span class="rt">' + prof.label + "</span>"));
+    c.appendChild(el("h2", null, "Targets" + '<span class="rt">' + prof.label + "</span>"));
+
+    // Naps and sleep follow the age table until set by hand; bedtime is always
+    // the user's. The recommended value stays on show either way.
+    var sets = el("div", "sets"), napOpts = [["", "Auto"]], sleepOpts = [["", "Auto"]], i;
+    for (i = 0; i <= 5; i++) napOpts.push([i, i + (i === 1 ? " nap" : " naps")]);
+    for (i = 540; i <= 900; i += 15) sleepOpts.push([i, dur(i)]);   // 9h-15h in quarter hours
+    sets.appendChild(setting("Naps", "recommended " + band(prof.recNaps, String),
+      picker(napOpts, cu.naps, function (v) { cu.naps = v; })));
+    sets.appendChild(setting("Sleep in 24h", "recommended " + band(prof.recSleep, dur),
+      picker(sleepOpts, cu.sleep, function (v) { cu.sleep = v; })));
+
+    var bed = el("div", "ctl"), bedIn = el("input");
+    bedIn.type = "time";
+    bedIn.value = state.bedtime;
+    bedIn.onchange = function () {
+      if (!bedIn.value) return;
+      state.bedtime = bedIn.value;
+      save(); render();
+    };
+    bed.appendChild(bedIn);
+    if (state.bedtime !== CFG.bedtime) bed.appendChild(btn("ghost small", "Reset", function () {
+      state.bedtime = CFG.bedtime;
+      save(); render();
+    }));
+    sets.appendChild(setting("Bedtime", "recommended " + hm(atTime(Date.now(), CFG.bedtime)), bed));
+    c.appendChild(sets);
 
     var g = el("div", "stats");
     g.appendChild(stat("Wake window", dur(prof.minWW) + "–" + dur(prof.maxWW), "",
       "never under " + dur(prof.minWW)));
-    g.appendChild(stat("Naps",
-      prof.napsMin === prof.napsMax ? String(prof.napsMax) : prof.napsMin + "–" + prof.napsMax, "",
-      "day sleep " + dur(prof.dayMin) + "–" + dur(prof.dayMax)));
+    g.appendChild(stat("Day sleep", band([prof.dayMin, prof.dayMax], dur), "",
+      "across " + band([prof.napsMin, prof.napsMax], String) + (prof.napsMax === 1 ? " nap" : " naps")));
     c.appendChild(g);
 
     c.appendChild(el("div", "hint",
-      "Target " + dur(prof.sleep[0]) + "–" + dur(prof.sleep[1]) + " of sleep in 24h, of which the night is assumed to hold " +
-      dur(prof.night) + "." +
+      "Of " + (cu.sleep == null ? band(prof.recSleep, dur) : dur(cu.sleep)) +
+      " of sleep in 24h, the night is assumed to hold " + dur(prof.night) + "; the naps are cut from the rest." +
       (prof.offTable === "under" ? " Age is below the table — holding at the 5-month row."
         : prof.offTable === "over" ? " Age is past the table — holding at the 37–72 month row." : "")));
 
@@ -781,6 +805,36 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     edits.appendChild(inp);
     c.appendChild(edits);
     return c;
+  }
+
+  function setting(label, meta, ctl) {
+    var r = el("div", "set"), mid = el("div");
+    mid.appendChild(el("div", "rlabel", label));
+    mid.appendChild(el("div", "rmeta", meta));
+    r.appendChild(mid);
+    r.appendChild(ctl);
+    return r;
+  }
+
+  // A <select> whose "" option stands for null: follow the age table.
+  function picker(opts, cur, set) {
+    var s = el("select");
+    opts.forEach(function (o) {
+      var op = el("option", null, o[1]);
+      op.value = String(o[0]);
+      s.appendChild(op);
+    });
+    s.value = cur == null ? "" : String(cur);
+    s.onchange = function () {
+      set(s.value === "" ? null : +s.value);
+      save(); render();
+    };
+    return s;
+  }
+
+  function band(p, fmt) {
+    var a = fmt(p[0]), b = fmt(p[1]);
+    return a === b ? a : a + "–" + b;
   }
 
   function startCard() {
@@ -992,47 +1046,6 @@ input[type=time]:focus-visible, input[type=date]:focus-visible { outline:2px sol
     d.appendChild(el("div", "v " + (cls || ""), v));
     d.appendChild(el("div", "s", s || ""));
     return d;
-  }
-
-  function taperCard() {
-    var c = el("section", "card");
-    var tp = state.taper, stepsLeft = CFG.taper.length - 1 - tp.step;
-    c.appendChild(el("h2", null, "Bedtime shift" +
-      '<span class="rt">' + (stepsLeft ? stepsLeft + " step" + (stepsLeft === 1 ? "" : "s") + " to go" : "at target") + "</span>"));
-
-    var lad = el("div", "ladder");
-    CFG.taper.forEach(function (s, i) {
-      var d = el("div", "step " + (i < tp.step ? "past" : i === tp.step ? "cur" : ""));
-      d.appendChild(el("div", "bararc"));
-      d.appendChild(el("div", "lbl", hm(atTime(Date.now(), s))));
-      lad.appendChild(d);
-    });
-    c.appendChild(lad);
-
-    var dayIn = daysBetween(tp.stepStart, dateKey(Date.now())) + 1;
-    var info;
-    if (stepsLeft === 0) info = "Holding at " + hm(atTime(Date.now(), CFG.taper[tp.step])) + " — the target.";
-    else if (tp.hold) info = "Held on day " + dayIn + " at " + hm(atTime(Date.now(), CFG.taper[tp.step])) + ".";
-    else info = "Day " + Math.min(dayIn, CFG.stepDays) + " of " + CFG.stepDays + " · next step " +
-      hm(atTime(Date.now(), CFG.taper[tp.step + 1])) + " on " + prettyDate(addDays(tp.stepStart, CFG.stepDays));
-
-    var foot = el("div", "taperfoot");
-    foot.appendChild(el("div", "info", info));
-    var btns = el("div", "btns");
-    btns.appendChild(btn("ghost small", "−30m", function () {
-      if (tp.step > 0) { tp.step--; tp.stepStart = dateKey(Date.now()); save(); render(); }
-    }));
-    btns.appendChild(btn("ghost small" + (tp.hold ? " on" : ""), tp.hold ? "Held" : "Hold", function () {
-      tp.hold = !tp.hold;
-      if (!tp.hold) tp.stepStart = dateKey(Date.now());
-      save(); render();
-    }));
-    btns.appendChild(btn("ghost small", "+30m", function () {
-      if (tp.step < CFG.taper.length - 1) { tp.step++; tp.stepStart = dateKey(Date.now()); save(); render(); }
-    }));
-    foot.appendChild(btns);
-    c.appendChild(foot);
-    return c;
   }
 
   function prettyDate(k) {
